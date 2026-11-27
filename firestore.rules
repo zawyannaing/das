@@ -1,0 +1,597 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL HARDENED PRIMITIVES
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Bootstrapped Director (verified email check prevents email spoofing)
+    function isBootstrappedDirector() {
+      return isVerified() && request.auth.token.email == 'yanrx.devil44@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedDirector() ||
+        (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isAdmin() ||
+        (isVerified() && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)));
+    }
+
+    function isValidTeamUids(uids) {
+      return uids is list && uids.size() >= 1 && uids.size() <= 10 && uids[0] is string && isValidId(uids[0]);
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP)
+    // =========================================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['director', 'clerk']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.grantedBy is string && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWorkspace(data, workspaceId) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'activeDate', 'openingBalance', 'pumpingCostMmk', 'pumpingKyinUnit', 'teamUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'ownerId', 'activeDate', 'openingBalance', 'pumpingCostMmk', 'pumpingKyinUnit', 'spreadsheetId', 'teamUids', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == workspaceId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.activeDate is string && data.activeDate.size() >= 8 && data.activeDate.size() <= 16
+        && data.openingBalance is number
+        && data.pumpingCostMmk is number && data.pumpingCostMmk >= 0
+        && data.pumpingKyinUnit is number && data.pumpingKyinUnit >= 1
+        && isOptionalString(data, 'spreadsheetId', 160)
+        && isValidTeamUids(data.teamUids)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == memberId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['director', 'clerk']
+        && data.addedBy is string && isValidId(data.addedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceInvite(data, inviteId) {
+      return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'role', 'addedBy', 'createdAt'])
+        && data.id is string && data.id == inviteId && isValidId(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['director', 'clerk']
+        && data.addedBy is string && isValidId(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLedgerEntry(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'date', 'voucher', 'sheetTarget', 'category', 'visibility',
+          'description', 'clientOrVendor', 'node', 'volumeLabel',
+          'amount', 'paidAmount', 'status', 'auditNote',
+          'createdBy', 'teamUids', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'voucher', 'sheetTarget', 'category', 'visibility',
+          'description', 'clientOrVendor', 'node', 'vehicleId', 'vehicleNo',
+          'destination', 'itemCode', 'itemName', 'unitRate', 'materialAmount',
+          'transportCharge', 'fuelBuyMode', 'note', 'volumeLabel', 'qtyKyin',
+          'qtyGal', 'amount', 'paidAmount', 'status', 'auditNote',
+          'linkedSaleId', 'receiptUrl', 'receiptCaption', 'staffId',
+          'createdBy', 'teamUids', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == entryId && isValidId(data.id)
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 16
+        && data.voucher is string && data.voucher.size() >= 1 && data.voucher.size() <= 64
+        && data.sheetTarget in ['Daily Sales K', 'Daily income and expense']
+        && data.category in [
+          'Income', 'Expense', 'Credit Collection', 'Fuel Buy', 'Labour',
+          'Maintenance', 'Loan Repayment', 'Office Use', 'Other',
+          'Refund Adjustment', 'Personal'
+        ]
+        && data.visibility in ['team', 'director_only']
+        && (data.category != 'Personal' || data.visibility == 'director_only')
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 300
+        && data.clientOrVendor is string && data.clientOrVendor.size() >= 1 && data.clientOrVendor.size() <= 140
+        && data.node is string && data.node.size() >= 1 && data.node.size() <= 80
+        && isOptionalString(data, 'vehicleId', 80)
+        && isOptionalString(data, 'vehicleNo', 64)
+        && isOptionalString(data, 'destination', 64)
+        && isOptionalString(data, 'itemCode', 32)
+        && isOptionalString(data, 'itemName', 64)
+        && isOptionalNumber(data, 'unitRate')
+        && isOptionalNumber(data, 'materialAmount')
+        && isOptionalNumber(data, 'transportCharge')
+        && (!('fuelBuyMode' in data) || data.fuelBuyMode in ['tank_purchase', 'direct_refill'])
+        && isOptionalString(data, 'note', 240)
+        && data.volumeLabel is string && data.volumeLabel.size() >= 1 && data.volumeLabel.size() <= 64
+        && isOptionalNumber(data, 'qtyKyin')
+        && isOptionalNumber(data, 'qtyGal')
+        && data.amount is number && data.amount >= 0
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.status in ['Paid', 'Unpaid', 'Partial']
+        && data.auditNote is string && data.auditNote.size() >= 1 && data.auditNote.size() <= 120
+        && isOptionalString(data, 'linkedSaleId', 128)
+        && isOptionalString(data, 'receiptUrl', 300)
+        && isOptionalString(data, 'receiptCaption', 160)
+        && isOptionalString(data, 'staffId', 128)
+        && data.createdBy is string && isValidId(data.createdBy)
+        && isValidTeamUids(data.teamUids)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPondState(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'burmeseName', 'status', 'stockKyin', 'capacityKyin',
+          'todayInflowKyin', 'todayDispatchedKyin', 'activeVessel',
+          'lowStockThreshold', 'teamUids', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'burmeseName', 'status', 'stockKyin', 'capacityKyin',
+          'todayInflowKyin', 'todayDispatchedKyin', 'activeVessel',
+          'lowStockThreshold', 'teamUids', 'updatedBy', 'updatedAt'
+        ])
+        && data.id in [1, 2]
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && data.burmeseName is string && data.burmeseName.size() >= 1 && data.burmeseName.size() <= 64
+        && data.status in ['Selling', 'Filling']
+        && data.stockKyin is number && data.stockKyin >= 0
+        && data.capacityKyin is number && data.capacityKyin >= 1
+        && data.todayInflowKyin is number && data.todayInflowKyin >= 0
+        && data.todayDispatchedKyin is number && data.todayDispatchedKyin >= 0
+        && data.activeVessel is string && data.activeVessel.size() >= 1 && data.activeVessel.size() <= 120
+        && data.lowStockThreshold is number && data.lowStockThreshold >= 0
+        && isValidTeamUids(data.teamUids)
+        && data.updatedBy is string && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFuelTank(data) {
+      return data.keys().hasAll([
+          'date', 'tankId', 'capacityGal', 'morningDipGal', 'bulkInflowGal',
+          'dispensedToFleetGal', 'eveningDipGal', 'unitCostPerGal',
+          'teamUids', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'date', 'tankId', 'capacityGal', 'morningDipGal', 'bulkInflowGal',
+          'dispensedToFleetGal', 'eveningDipGal', 'unitCostPerGal',
+          'teamUids', 'updatedBy', 'updatedAt'
+        ])
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 16
+        && data.tankId is string && data.tankId.size() >= 1 && data.tankId.size() <= 64
+        && data.capacityGal is number && data.capacityGal >= 1
+        && data.morningDipGal is number && data.morningDipGal >= 0
+        && data.bulkInflowGal is number && data.bulkInflowGal >= 0
+        && data.dispensedToFleetGal is number && data.dispensedToFleetGal >= 0
+        && data.eveningDipGal is number && data.eveningDipGal >= 0
+        && data.unitCostPerGal is number && data.unitCostPerGal >= 0
+        && isValidTeamUids(data.teamUids)
+        && data.updatedBy is string && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data, vehicleId) {
+      return data.keys().hasAll([
+          'id', 'name', 'burmeseName', 'driver', 'type', 'morningDipGal',
+          'addedGal', 'eveningDipGal', 'outputUnits', 'outputUnitLabel',
+          'baselineMaxBurnPerUnit', 'attributedRevenue', 'maintenanceCost',
+          'maintenanceNote', 'teamUids', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'burmeseName', 'driver', 'type', 'morningDipGal',
+          'addedGal', 'eveningDipGal', 'outputUnits', 'outputUnitLabel',
+          'baselineMaxBurnPerUnit', 'attributedRevenue', 'maintenanceCost',
+          'maintenanceNote', 'remark', 'teamUids', 'updatedBy', 'updatedAt'
+        ])
+        && data.id is string && data.id == vehicleId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.burmeseName is string && data.burmeseName.size() >= 1 && data.burmeseName.size() <= 80
+        && data.driver is string && data.driver.size() >= 1 && data.driver.size() <= 100
+        && data.type in ['truck', 'boat', 'dozer', 'car']
+        && data.morningDipGal is number && data.morningDipGal >= 0
+        && data.addedGal is number && data.addedGal >= 0
+        && data.eveningDipGal is number && data.eveningDipGal >= 0
+        && data.outputUnits is number && data.outputUnits >= 0
+        && data.outputUnitLabel in ['Trips', 'Engine Hrs']
+        && data.baselineMaxBurnPerUnit is number && data.baselineMaxBurnPerUnit >= 0
+        && data.attributedRevenue is number && data.attributedRevenue >= 0
+        && data.maintenanceCost is number && data.maintenanceCost >= 0
+        && data.maintenanceNote is string && data.maintenanceNote.size() <= 160
+        && isOptionalString(data, 'remark', 160)
+        && isValidTeamUids(data.teamUids)
+        && data.updatedBy is string && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffMember(data, staffId) {
+      return data.keys().hasAll([
+          'id', 'name', 'burmeseName', 'roleTitle', 'wageType', 'baseRateMmk',
+          'loanBalanceMmk', 'totalAdvancesMmk', 'totalRepaidMmk',
+          'totalWagesPaidMmk', 'unitsWorked', 'createdBy', 'teamUids',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'burmeseName', 'roleTitle', 'assignedVehicle',
+          'wageType', 'baseRateMmk', 'loanBalanceMmk', 'totalAdvancesMmk',
+          'totalRepaidMmk', 'totalWagesPaidMmk', 'unitsWorked',
+          'lastPaidDate', 'notes', 'createdBy', 'teamUids',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == staffId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.burmeseName is string && data.burmeseName.size() >= 1 && data.burmeseName.size() <= 100
+        && data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 80
+        && isOptionalString(data, 'assignedVehicle', 64)
+        && data.wageType in ['daily', 'trip']
+        && data.baseRateMmk is number && data.baseRateMmk >= 0
+        && data.loanBalanceMmk is number && data.loanBalanceMmk >= 0
+        && data.totalAdvancesMmk is number && data.totalAdvancesMmk >= 0
+        && data.totalRepaidMmk is number && data.totalRepaidMmk >= 0
+        && data.totalWagesPaidMmk is number && data.totalWagesPaidMmk >= 0
+        && data.unitsWorked is number && data.unitsWorked >= 0
+        && isOptionalString(data, 'lastPaidDate', 16)
+        && isOptionalString(data, 'notes', 240)
+        && data.createdBy is string && isValidId(data.createdBy)
+        && isValidTeamUids(data.teamUids)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION MATCH BLOCKS
+    // =========================================================================
+
+    // 1. Private User Profiles (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedDirector();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedDirector() && incoming().role == 'director') ||
+          (!isBootstrappedDirector() && incoming().role == 'clerk')
+        );
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Promoted Admins Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedDirector();
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 3. Workspaces (Site Configuration)
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && isWorkspaceMember(workspaceId);
+      allow list: if isVerified() && (
+        isBootstrappedDirector() ||
+        request.auth.uid in resource.data.teamUids
+      );
+      allow create: if isValidId(workspaceId)
+        && isAdmin()
+        && isValidWorkspace(incoming(), workspaceId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(workspaceId)
+        && isValidWorkspace(incoming(), workspaceId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isWorkspaceMember(workspaceId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeDate', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(workspaceId) && isAdmin();
+
+      // 4. Workspace Members (PII Isolated)
+      match /members/{memberId} {
+        allow get: if isValidId(workspaceId) && isValidId(memberId) && (isOwner(memberId) || isAdmin());
+        allow list: if isVerified() && (
+          isBootstrappedDirector() ||
+          resource.data.uid == request.auth.uid
+        );
+        allow create: if isValidId(workspaceId) && isValidId(memberId)
+          && isAdmin()
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+          && isValidWorkspaceMember(incoming(), memberId)
+          && incoming().addedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(memberId)
+          && isValidWorkspaceMember(incoming(), memberId)
+          && incoming().uid == existing().uid
+          && incoming().addedBy == existing().addedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isAdmin();
+        allow delete: if isValidId(workspaceId) && isValidId(memberId) && isAdmin();
+      }
+
+      // 5. Email Invitations (PII Isolated)
+      match /invites/{inviteId} {
+        allow get: if isValidId(workspaceId) && isValidId(inviteId) && (
+          isAdmin() ||
+          (isVerified() && existing().email == request.auth.token.email)
+        );
+        allow list: if isVerified() && (
+          isBootstrappedDirector() ||
+          resource.data.email == request.auth.token.email
+        );
+        allow create: if isValidId(workspaceId) && isValidId(inviteId)
+          && isAdmin()
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+          && isValidWorkspaceInvite(incoming(), inviteId)
+          && incoming().addedBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(workspaceId) && isValidId(inviteId) && isAdmin();
+      }
+
+      // 6. Operational Ledger (Daily Sales K + Daily income and expense)
+      match /ledger/{entryId} {
+        allow get: if isValidId(workspaceId) && isValidId(entryId) && (
+          isAdmin() ||
+          (isWorkspaceMember(workspaceId) && existing().visibility == 'team')
+        );
+        allow list: if isVerified() && (
+          isBootstrappedDirector() ||
+          (
+            resource.data.visibility == 'team' &&
+            (request.auth.uid in resource.data.teamUids || resource.data.createdBy == request.auth.uid)
+          )
+        );
+        allow create: if isValidId(workspaceId) && isValidId(entryId)
+          && isVerified()
+          && isValidLedgerEntry(incoming(), entryId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+          && (
+            isAdmin() ||
+            (
+              isWorkspaceMember(workspaceId)
+              && incoming().category != 'Personal'
+              && incoming().visibility == 'team'
+            )
+          );
+        allow update: if isValidId(workspaceId) && isValidId(entryId)
+          && isVerified()
+          && isValidLedgerEntry(incoming(), entryId)
+          && incoming().id == existing().id
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isWorkspaceMember(workspaceId)
+              && existing().visibility == 'team'
+              && incoming().visibility == 'team'
+              && (
+                // Action 1: Settle open credit voucher (terminal state lock on Paid)
+                (
+                  existing().status != 'Paid'
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'auditNote', 'updatedAt'])
+                ) ||
+                // Action 2: Attach receipt photo proof
+                (
+                  incoming().diff(existing()).affectedKeys().hasOnly(['receiptUrl', 'receiptCaption', 'updatedAt'])
+                )
+              )
+            )
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(entryId) && isAdmin();
+      }
+
+      // 7. Alternating Sand Ponds
+      match /ponds/{pondId} {
+        allow get: if isValidId(workspaceId) && isValidId(pondId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && (
+          isBootstrappedDirector() ||
+          request.auth.uid in resource.data.teamUids
+        );
+        allow create: if isValidId(workspaceId) && isValidId(pondId)
+          && isVerified()
+          && isValidPondState(incoming())
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+          && isWorkspaceMember(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(pondId)
+          && isVerified()
+          && isValidPondState(incoming())
+          && incoming().id == existing().id
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isWorkspaceMember(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stockKyin', 'todayInflowKyin', 'todayDispatchedKyin', 'activeVessel', 'updatedBy', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(pondId) && isAdmin();
+      }
+
+      // 8. Main Diesel Fuel Tank
+      match /fuel_tank/{tankDocId} {
+        allow get: if isValidId(workspaceId) && isValidId(tankDocId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && (
+          isBootstrappedDirector() ||
+          request.auth.uid in resource.data.teamUids
+        );
+        allow create: if isValidId(workspaceId) && isValidId(tankDocId)
+          && isVerified()
+          && isValidFuelTank(incoming())
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+          && isWorkspaceMember(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(tankDocId)
+          && isVerified()
+          && isValidFuelTank(incoming())
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isWorkspaceMember(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'morningDipGal', 'bulkInflowGal', 'dispensedToFleetGal', 'eveningDipGal', 'unitCostPerGal', 'updatedBy', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(tankDocId) && isAdmin();
+      }
+
+      // 9. Fleet Vehicle Telemetry & P&L
+      match /vehicles/{vehicleId} {
+        allow get: if isValidId(workspaceId) && isValidId(vehicleId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && (
+          isBootstrappedDirector() ||
+          request.auth.uid in resource.data.teamUids
+        );
+        allow create: if isValidId(workspaceId) && isValidId(vehicleId)
+          && isVerified()
+          && isValidVehicle(incoming(), vehicleId)
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+          && isWorkspaceMember(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(vehicleId)
+          && isVerified()
+          && isValidVehicle(incoming(), vehicleId)
+          && incoming().id == existing().id
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isWorkspaceMember(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['morningDipGal', 'addedGal', 'eveningDipGal', 'outputUnits', 'attributedRevenue', 'maintenanceCost', 'maintenanceNote', 'remark', 'updatedBy', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(vehicleId) && isAdmin();
+      }
+
+      // 10. Staff Payroll & Driver Loan Tracker
+      match /staff/{staffId} {
+        allow get: if isValidId(workspaceId) && isValidId(staffId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && (
+          isBootstrappedDirector() ||
+          request.auth.uid in resource.data.teamUids
+        );
+        allow create: if isValidId(workspaceId) && isValidId(staffId)
+          && isVerified()
+          && isValidStaffMember(incoming(), staffId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+          && isWorkspaceMember(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(staffId)
+          && isVerified()
+          && isValidStaffMember(incoming(), staffId)
+          && incoming().id == existing().id
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isWorkspaceMember(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['loanBalanceMmk', 'totalAdvancesMmk', 'totalRepaidMmk', 'totalWagesPaidMmk', 'unitsWorked', 'lastPaidDate', 'notes', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(staffId) && isAdmin();
+      }
+    }
+  }
+}

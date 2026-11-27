@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["director", "clerk"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registry of promoted Director/Admin users.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Site operational settings, opening balance, pumping formula, and linked Google Sheet ID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activeDate": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "openingBalance": { "type": "number" },
+        "pumpingCostMmk": { "type": "number" },
+        "pumpingKyinUnit": { "type": "number" },
+        "spreadsheetId": { "type": "string", "maxLength": 160 },
+        "teamUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "activeDate", "openingBalance", "pumpingCostMmk", "pumpingKyinUnit", "teamUids", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Authorized team member (Director or Site Clerk) for a quarry workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["director", "clerk"] },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "addedBy", "createdAt", "updatedAt"]
+    },
+    "WorkspaceInvite": {
+      "title": "WorkspaceInvite",
+      "description": "Email-based Director invitation allowing a Site Clerk to join the workspace on sign-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["director", "clerk"] },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "displayName", "role", "addedBy", "createdAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Operational ledger row for Daily Sales K or Daily income and expense with optional receipt URL.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "voucher": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sheetTarget": { "type": "string", "enum": ["Daily Sales K", "Daily income and expense"] },
+        "category": { "type": "string", "enum": ["Income", "Expense", "Credit Collection", "Fuel Buy", "Labour", "Maintenance", "Loan Repayment", "Office Use", "Other", "Refund Adjustment", "Personal"] },
+        "visibility": { "type": "string", "enum": ["team", "director_only"] },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "clientOrVendor": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "node": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "vehicleId": { "type": "string", "maxLength": 80 },
+        "vehicleNo": { "type": "string", "maxLength": 64 },
+        "destination": { "type": "string", "maxLength": 64 },
+        "itemCode": { "type": "string", "maxLength": 32 },
+        "itemName": { "type": "string", "maxLength": 64 },
+        "unitRate": { "type": "number" },
+        "materialAmount": { "type": "number" },
+        "transportCharge": { "type": "number" },
+        "fuelBuyMode": { "type": "string", "enum": ["tank_purchase", "direct_refill"] },
+        "note": { "type": "string", "maxLength": 240 },
+        "volumeLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "qtyKyin": { "type": "number" },
+        "qtyGal": { "type": "number" },
+        "amount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Paid", "Unpaid", "Partial"] },
+        "auditNote": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "linkedSaleId": { "type": "string", "maxLength": 128 },
+        "receiptUrl": { "type": "string", "maxLength": 300 },
+        "receiptCaption": { "type": "string", "maxLength": 160 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "voucher", "sheetTarget", "category", "visibility", "description", "clientOrVendor", "node", "volumeLabel", "amount", "paidAmount", "status", "auditNote", "createdBy", "teamUids", "createdAt", "updatedAt"]
+    },
+    "PondState": {
+      "title": "PondState",
+      "description": "Alternating sand pond inventory and selling/filling status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "burmeseName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Selling", "Filling"] },
+        "stockKyin": { "type": "number" },
+        "capacityKyin": { "type": "number" },
+        "todayInflowKyin": { "type": "number" },
+        "todayDispatchedKyin": { "type": "number" },
+        "activeVessel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "lowStockThreshold": { "type": "number" },
+        "teamUids": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "burmeseName", "status", "stockKyin", "capacityKyin", "todayInflowKyin", "todayDispatchedKyin", "activeVessel", "lowStockThreshold", "teamUids", "updatedBy", "updatedAt"]
+    },
+    "FuelTankSnapshot": {
+      "title": "FuelTankSnapshot",
+      "description": "Main diesel storage tank dip telemetry.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "tankId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "capacityGal": { "type": "number" },
+        "morningDipGal": { "type": "number" },
+        "bulkInflowGal": { "type": "number" },
+        "dispensedToFleetGal": { "type": "number" },
+        "eveningDipGal": { "type": "number" },
+        "unitCostPerGal": { "type": "number" },
+        "teamUids": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "tankId", "capacityGal", "morningDipGal", "bulkInflowGal", "dispensedToFleetGal", "eveningDipGal", "unitCostPerGal", "teamUids", "updatedBy", "updatedAt"]
+    },
+    "VehicleTelemetry": {
+      "title": "VehicleTelemetry",
+      "description": "Per-vehicle fuel dip telemetry, output, and P&L tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "burmeseName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "driver": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["truck", "boat", "dozer", "car"] },
+        "morningDipGal": { "type": "number" },
+        "addedGal": { "type": "number" },
+        "eveningDipGal": { "type": "number" },
+        "outputUnits": { "type": "number" },
+        "outputUnitLabel": { "type": "string", "enum": ["Trips", "Engine Hrs"] },
+        "baselineMaxBurnPerUnit": { "type": "number" },
+        "attributedRevenue": { "type": "number" },
+        "maintenanceCost": { "type": "number" },
+        "maintenanceNote": { "type": "string", "maxLength": 160 },
+        "remark": { "type": "string", "maxLength": 160 },
+        "teamUids": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "burmeseName", "driver", "type", "morningDipGal", "addedGal", "eveningDipGal", "outputUnits", "outputUnitLabel", "baselineMaxBurnPerUnit", "attributedRevenue", "maintenanceCost", "maintenanceNote", "teamUids", "updatedBy", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Driver, operator, or mechanic payroll and loan balance record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "burmeseName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roleTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedVehicle": { "type": "string", "maxLength": 64 },
+        "wageType": { "type": "string", "enum": ["daily", "trip"] },
+        "baseRateMmk": { "type": "number" },
+        "loanBalanceMmk": { "type": "number" },
+        "totalAdvancesMmk": { "type": "number" },
+        "totalRepaidMmk": { "type": "number" },
+        "totalWagesPaidMmk": { "type": "number" },
+        "unitsWorked": { "type": "number" },
+        "lastPaidDate": { "type": "string", "maxLength": 16 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "burmeseName", "roleTitle", "wageType", "baseRateMmk", "loanBalanceMmk", "totalAdvancesMmk", "totalRepaidMmk", "totalWagesPaidMmk", "unitsWorked", "createdBy", "teamUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private authenticated user profiles (PII isolated to owner or Director)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Promoted Director/Admin accounts."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Quarry site workspace operational configuration."
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Authorized Site Clerks and Directors for the workspace."
+    },
+    "/workspaces/{workspaceId}/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceInvite" },
+      "description": "Director email invitations for onboarding Site Clerks."
+    },
+    "/workspaces/{workspaceId}/ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Itemized Daily Sales K and Daily income and expense records."
+    },
+    "/workspaces/{workspaceId}/ponds/{pondId}": {
+      "schema": { "$ref": "#/entities/PondState" },
+      "description": "Pond 1 and Pond 2 stock and status records."
+    },
+    "/workspaces/{workspaceId}/fuel_tank/{tankDocId}": {
+      "schema": { "$ref": "#/entities/FuelTankSnapshot" },
+      "description": "Main diesel storage tank snapshot."
+    },
+    "/workspaces/{workspaceId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/VehicleTelemetry" },
+      "description": "Fleet vehicle fuel dip telemetry and P&L records."
+    },
+    "/workspaces/{workspaceId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Staff payroll, trip wages, and loan repayment ledger."
+    }
+  }
+}
